@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="screen-orientation" content="any">
+<title>AirDoodler</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background: #0a0a0f;
+    color: #e0e0e0;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    height: 100%;
+    width: 100%;
+    /* Prevent pull-to-refresh and bounce on mobile */
+    overscroll-behavior: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  #main-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0a0a0f;
+  }
+
+  #webcam {
+    position: absolute;
+    transform: scaleX(-1);
+    object-fit: cover;
+    width: 100%;
+    height: 100%;
+  }
+
+  #draw-canvas, #cursor-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  /* ── HUD ── */
+  #hud {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  #gesture-status {
+    background: rgba(10, 10, 15, 0.85);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 120px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.4);
+  }
+
+  #gesture-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: #555;
+    transition: background 0.2s;
+    flex-shrink: 0;
+  }
+
+  #fps-counter {
+    background: rgba(10, 10, 15, 0.75);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 8px;
+    padding: 3px 10px;
+    font-size: 11px;
+    color: #888;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Undo button ── */
+  #undo-btn {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top, 0px));
+    left: max(10px, env(safe-area-inset-left, 0px));
+    z-index: 100;
+  }
+
+  /* ── Toolbar ── */
+  #toolbar {
+    position: fixed;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(10, 10, 15, 0.88);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    padding: 10px 14px;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+    max-width: calc(100vw - 20px);
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  #toolbar .separator {
+    width: 1px;
+    height: 28px;
+    background: rgba(255,255,255,0.1);
+    flex-shrink: 0;
+  }
+
+  #toolbar label {
+    font-size: 11px;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+  }
+
+  #color-picker {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 36px;
+    height: 36px;
+    border: 2px solid rgba(255,255,255,0.15);
+    border-radius: 10px;
+    background: none;
+    cursor: pointer;
+    padding: 0;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  #color-picker::-webkit-color-swatch-wrapper { padding: 0; }
+  #color-picker::-webkit-color-swatch { border: none; border-radius: 8px; }
+  #color-picker::-moz-color-swatch { border: none; border-radius: 8px; }
+
+  .color-preset {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.15s;
+    flex-shrink: 0;
+  }
+  .color-preset:hover { transform: scale(1.15); }
+  .color-preset.active { border-color: #fff; }
+
+  #brush-size {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 80px;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(255,255,255,0.12);
+    outline: none;
+    cursor: pointer;
+  }
+  #brush-size::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: #fff;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+  }
+  #brush-size::-moz-range-thumb {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: #fff;
+    cursor: pointer;
+    border: none;
+  }
+
+  #size-display {
+    font-size: 12px;
+    color: #aaa;
+    min-width: 22px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .toolbar-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.05);
+    color: #ccc;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+    /* Better touch targets */
+    min-height: 40px;
+    min-width: 40px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .toolbar-btn:hover, .toolbar-btn:active {
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+  }
+  .toolbar-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+  .toolbar-btn.recording {
+    background: rgba(220, 40, 40, 0.25);
+    border-color: rgba(220, 40, 40, 0.5);
+    color: #ff6b6b;
+  }
+
+  #record-timer {
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: #ff6b6b;
+    display: none;
+  }
+
+  /* ── Loading overlay ── */
+  #loading-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: #0a0a0f;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding: 24px;
+    transition: opacity 0.5s;
+  }
+  #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+  #loading-overlay h1 {
+    font-size: clamp(24px, 6vw, 36px);
+    font-weight: 700;
+    background: linear-gradient(135deg, #60a5fa, #a78bfa, #f472b6);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid rgba(255,255,255,0.1);
+    border-top-color: #60a5fa;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading-status { font-size: 14px; color: #666; text-align: center; }
+
+  /* ── Mobile: compact toolbar ── */
+  @media (max-width: 640px) {
+    #toolbar {
+      padding: 8px 10px;
+      gap: 6px;
+      border-radius: 14px;
+      bottom: max(8px, env(safe-area-inset-bottom, 0px));
+    }
+    /* Hide text labels on buttons, show only icons */
+    .toolbar-btn .btn-label { display: none; }
+    .toolbar-btn { padding: 8px 10px; }
+    #toolbar label { display: none; }
+    #size-display { display: none; }
+    #brush-size { width: 60px; }
+    .color-preset { width: 24px; height: 24px; }
+    .toolbar-btn svg { width: 18px; height: 18px; }
+    #toolbar .separator { height: 22px; }
+    #gesture-status { padding: 6px 10px; font-size: 12px; min-width: 100px; }
+    #fps-counter { font-size: 10px; padding: 2px 8px; }
+  }
+
+  /* Very small phones */
+  @media (max-width: 380px) {
+    #toolbar {
+      padding: 6px 8px;
+      gap: 4px;
+    }
+    .color-preset { width: 20px; height: 20px; }
+    #brush-size { width: 50px; }
+    #color-picker { width: 30px; height: 30px; }
+  }
+
+  /* Landscape phone: toolbar on the right side */
+  @media (max-height: 440px) and (orientation: landscape) {
+    #toolbar {
+      bottom: auto;
+      left: auto;
+      right: max(8px, env(safe-area-inset-right, 0px));
+      top: 50%;
+      transform: translateY(-50%);
+      flex-direction: column;
+      max-width: none;
+      max-height: calc(100vh - 20px);
+      overflow-y: auto;
+      padding: 10px 8px;
+    }
+    #toolbar .separator {
+      width: 28px;
+      height: 1px;
+    }
+    #brush-size {
+      width: 6px;
+      height: 60px;
+      writing-mode: vertical-lr;
+      direction: rtl;
+    }
+    #hud { right: auto; left: max(10px, env(safe-area-inset-left, 0px)); }
+    #undo-btn { left: auto; right: max(10px, env(safe-area-inset-right, 0px)); top: auto; bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+  }
+
+  /* Tablet */
+  @media (min-width: 641px) and (max-width: 1024px) {
+    #toolbar {
+      padding: 10px 16px;
+      gap: 10px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading-overlay">
+  <h1>AirDoodler</h1>
+  <div class="spinner"></div>
+  <div id="loading-status">Initializing camera…</div>
+</div>
+
+<div id="main-container">
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="draw-canvas"></canvas>
+  <canvas id="cursor-canvas"></canvas>
+</div>
+
+<div id="hud">
+  <div id="gesture-status">
+    <span id="gesture-dot"></span>
+    <span id="gesture-label">Idle</span>
+  </div>
+  <div id="fps-counter">-- FPS</div>
+</div>
+
+<button class="toolbar-btn" id="undo-btn" title="Undo last stroke (U)">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+  <span class="btn-label">Undo</span>
+</button>
+
+<div id="toolbar">
+  <input type="color" id="color-picker" value="#60a5fa" title="Pick color">
+  <div class="color-preset active" style="background:#60a5fa" data-color="#60a5fa"></div>
+  <div class="color-preset" style="background:#f472b6" data-color="#f472b6"></div>
+  <div class="color-preset" style="background:#34d399" data-color="#34d399"></div>
+  <div class="color-preset" style="background:#fbbf24" data-color="#fbbf24"></div>
+  <div class="color-preset" style="background:#ffffff" data-color="#ffffff"></div>
+
+  <div class="separator"></div>
+
+  <label for="brush-size">Size</label>
+  <input type="range" id="brush-size" min="2" max="30" value="6">
+  <span id="size-display">6</span>
+
+  <div class="separator"></div>
+
+  <button class="toolbar-btn" id="screenshot-btn" title="Screenshot (S)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
+    <span class="btn-label">Screenshot</span>
+  </button>
+
+  <button class="toolbar-btn" id="record-btn" title="Record (R)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>
+    <span class="btn-label" id="record-label">Record</span>
+  </button>
+  <span id="record-timer">00:00</span>
+
+  <div class="separator"></div>
+
+  <button class="toolbar-btn" id="clear-btn" title="Clear all (C)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    <span class="btn-label">Clear</span>
+  </button>
+</div>
+
+<!-- MediaPipe Hands -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.min.js"></script>
+
+<script>
+(function() {
+  "use strict";
+
+  // ── Elements ──
+  const video        = document.getElementById('webcam');
+  const drawCanvas   = document.getElementById('draw-canvas');
+  const cursorCanvas = document.getElementById('cursor-canvas');
+  const drawCtx      = drawCanvas.getContext('2d');
+  const cursorCtx    = cursorCanvas.getContext('2d');
+  const gestureLabel = document.getElementById('gesture-label');
+  const gestureDot   = document.getElementById('gesture-dot');
+  const fpsCounter   = document.getElementById('fps-counter');
+  const colorPicker  = document.getElementById('color-picker');
+  const brushSlider  = document.getElementById('brush-size');
+  const sizeDisplay  = document.getElementById('size-display');
+  const loadingOverlay = document.getElementById('loading-overlay');
+  const loadingStatus  = document.getElementById('loading-status');
+  const recordBtn    = document.getElementById('record-btn');
+  const recordLabel  = document.getElementById('record-label');
+  const recordTimer  = document.getElementById('record-timer');
+
+  // ── State ──
+  let currentColor = '#60a5fa';
+  let currentSize  = 6;
+
+  // Strokes: array of { points: [{x,y}], color, size }
+  let strokes = [];
+  let currentStroke = null;
+  let isDrawing = false;
+
+  // Pinch drag
+  let isDragging   = false;
+  let dragTarget   = null;
+  let lastPinchPos = null;
+
+  // FPS
+  let frameCount = 0;
+  let lastFpsTime = performance.now();
+
+  // Recording
+  let mediaRecorder = null;
+  let recordedChunks = [];
+  let recordingStart = 0;
+  let recordingInterval = null;
+
+  // Smoothing — exponential moving average on the landmark position
+  let smoothX = 0, smoothY = 0;
+  let hasSmooth = false;
+  const SMOOTH_FACTOR = 0.55; // higher = less lag, more jitter
+
+  // ── Gesture debounce ──
+  // The key fix for broken lines: we hold the previous gesture for a few
+  // frames before accepting a change. A single-frame flicker to Idle or
+  // Erasing mid-draw will be ignored.
+  let confirmedGesture = 'Idle';
+  let candidateGesture = 'Idle';
+  let candidateFrames  = 0;
+  const DEBOUNCE_FRAMES = 3;          // frames a new gesture must hold before switch
+  const RESUME_MAX_GAP_MS = 400;      // if Drawing resumes within this window, continue the stroke
+  let lastDrawTime = 0;               // timestamp of last Drawing frame
+
+  // Canvas dimensions
+  let W = 0, H = 0;
+
+  // ── Helpers ──
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+
+    for (const c of [drawCanvas, cursorCanvas]) {
+      if (c.width !== W * dpr || c.height !== H * dpr) {
+        // Save drawing before resize
+        let saved = null;
+        if (c === drawCanvas) {
+          saved = drawCtx.getImageData(0, 0, c.width, c.height);
+        }
+        c.width  = W * dpr;
+        c.height = H * dpr;
+        c.style.width  = W + 'px';
+        c.style.height = H + 'px';
+        const ctx = c.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (c === drawCanvas && saved) {
+          // Redraw strokes to fit the new resolution
+          redrawAllStrokes();
+        }
+      }
+    }
+  }
+
+  function dist(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  function landmarkToPixel(lm) {
+    return { x: (1 - lm.x) * W, y: lm.y * H };
+  }
+
+  // ── Gesture Detection ──
+  function isFingerExtended(landmarks, finger) {
+    const tipIds = [4, 8, 12, 16, 20];
+    const pipIds = [3, 6, 10, 14, 18];
+
+    const tip = landmarks[tipIds[finger]];
+    const pip = landmarks[pipIds[finger]];
+
+    if (finger === 0) {
+      const wrist = landmarks[0];
+      return Math.abs(tip.x - wrist.x) > Math.abs(pip.x - wrist.x);
+    }
+    return tip.y < pip.y;
+  }
+
+  function detectGestureRaw(landmarks) {
+    const thumb  = isFingerExtended(landmarks, 0);
+    const index  = isFingerExtended(landmarks, 1);
+    const middle = isFingerExtended(landmarks, 2);
+    const ring   = isFingerExtended(landmarks, 3);
+    const pinky  = isFingerExtended(landmarks, 4);
+
+    const thumbTip = landmarkToPixel(landmarks[4]);
+    const indexTip = landmarkToPixel(landmarks[8]);
+    const pinchDist = dist(thumbTip, indexTip);
+
+    if (pinchDist < 40) return 'Pinching';
+    if (thumb && index && middle && ring && pinky) return 'Erasing';
+    if (index && !middle && !ring && !pinky) return 'Drawing';
+    return 'Idle';
+  }
+
+  // Debounced gesture: prevents single-frame flicker from breaking strokes
+  function detectGesture(landmarks) {
+    const raw = detectGestureRaw(landmarks);
+
+    if (raw === candidateGesture) {
+      candidateFrames++;
+    } else {
+      candidateGesture = raw;
+      candidateFrames = 1;
+    }
+
+    // Faster switch INTO drawing (1 frame) to reduce latency,
+    // but require DEBOUNCE_FRAMES to leave drawing
+    if (confirmedGesture === 'Drawing' && raw !== 'Drawing') {
+      if (candidateFrames >= DEBOUNCE_FRAMES) {
+        confirmedGesture = raw;
+      }
+    } else if (candidateFrames >= (raw === 'Drawing' ? 1 : 2)) {
+      confirmedGesture = raw;
+    }
+
+    return confirmedGesture;
+  }
+
+  // ── Drawing ──
+  function redrawAllStrokes() {
+    drawCtx.clearRect(0, 0, W, H);
+    for (const stroke of strokes) {
+      drawFullStroke(stroke);
+    }
+  }
+
+  function drawFullStroke(stroke) {
+    const pts = stroke.points;
+    if (pts.length < 2) {
+      // Single dot
+      if (pts.length === 1) {
+        drawCtx.beginPath();
+        drawCtx.arc(pts[0].x, pts[0].y, stroke.size / 2, 0, Math.PI * 2);
+        drawCtx.fillStyle = stroke.color;
+        drawCtx.fill();
+      }
+      return;
+    }
+    drawCtx.beginPath();
+    drawCtx.strokeStyle = stroke.color;
+    drawCtx.lineWidth = stroke.size;
+    drawCtx.lineCap = 'round';
+    drawCtx.lineJoin = 'round';
+    drawCtx.moveTo(pts[0].x, pts[0].y);
+
+    if (pts.length === 2) {
+      drawCtx.lineTo(pts[1].x, pts[1].y);
+    } else {
+      for (let i = 1; i < pts.length - 1; i++) {
+        const mx = (pts[i].x + pts[i+1].x) / 2;
+        const my = (pts[i].y + pts[i+1].y) / 2;
+        drawCtx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+      }
+      drawCtx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    }
+    drawCtx.stroke();
+  }
+
+  // Incremental: draw only the newest segment to avoid full redraw every frame
+  function drawLatestSegment(stroke) {
+    const pts = stroke.points;
+    const n = pts.length;
+    if (n < 2) return;
+
+    drawCtx.beginPath();
+    drawCtx.strokeStyle = stroke.color;
+    drawCtx.lineWidth = stroke.size;
+    drawCtx.lineCap = 'round';
+    drawCtx.lineJoin = 'round';
+
+    if (n === 2) {
+      drawCtx.moveTo(pts[0].x, pts[0].y);
+      drawCtx.lineTo(pts[1].x, pts[1].y);
+    } else {
+      // Draw from midpoint(n-3,n-2) through control(n-2) to midpoint(n-2,n-1)
+      const prev = pts[n - 3];
+      const cur  = pts[n - 2];
+      const next = pts[n - 1];
+      const sx = (prev.x + cur.x) / 2;
+      const sy = (prev.y + cur.y) / 2;
+      const ex = (cur.x + next.x) / 2;
+      const ey = (cur.y + next.y) / 2;
+      drawCtx.moveTo(sx, sy);
+      drawCtx.quadraticCurveTo(cur.x, cur.y, ex, ey);
+    }
+    drawCtx.stroke();
+  }
+
+  function eraseAt(x, y, radius) {
+    const r2 = radius * radius;
+    let erased = false;
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      const pts = strokes[i].points;
+      for (let j = 0; j < pts.length; j++) {
+        if ((pts[j].x - x) ** 2 + (pts[j].y - y) ** 2 < r2) {
+          strokes.splice(i, 1);
+          erased = true;
+          break;
+        }
+      }
+    }
+    if (erased) redrawAllStrokes();
+  }
+
+  function findNearestStroke(x, y, maxDist) {
+    let best = -1, bestDist = maxDist;
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      for (const pt of strokes[i].points) {
+        const d = dist({ x, y }, pt);
+        if (d < bestDist) {
+          bestDist = d;
+          best = i;
+        }
+      }
+    }
+    return best;
+  }
+
+  // ── Cursor overlay ──
+  function drawCursor(x, y, mode) {
+    cursorCtx.clearRect(0, 0, W, H);
+
+    if (mode === 'Drawing') {
+      cursorCtx.beginPath();
+      cursorCtx.arc(x, y, currentSize / 2 + 3, 0, Math.PI * 2);
+      cursorCtx.strokeStyle = currentColor;
+      cursorCtx.lineWidth = 2;
+      cursorCtx.stroke();
+      cursorCtx.beginPath();
+      cursorCtx.arc(x, y, 2, 0, Math.PI * 2);
+      cursorCtx.fillStyle = currentColor;
+      cursorCtx.fill();
+    } else if (mode === 'Erasing') {
+      cursorCtx.beginPath();
+      cursorCtx.arc(x, y, 60, 0, Math.PI * 2);
+      cursorCtx.strokeStyle = 'rgba(255,100,100,0.6)';
+      cursorCtx.lineWidth = 2;
+      cursorCtx.setLineDash([8, 6]);
+      cursorCtx.stroke();
+      cursorCtx.setLineDash([]);
+      cursorCtx.beginPath();
+      cursorCtx.moveTo(x - 8, y - 8); cursorCtx.lineTo(x + 8, y + 8);
+      cursorCtx.moveTo(x + 8, y - 8); cursorCtx.lineTo(x - 8, y + 8);
+      cursorCtx.strokeStyle = 'rgba(255,100,100,0.8)';
+      cursorCtx.lineWidth = 2;
+      cursorCtx.stroke();
+    } else if (mode === 'Pinching') {
+      cursorCtx.beginPath();
+      cursorCtx.arc(x, y, 14, 0, Math.PI * 2);
+      cursorCtx.strokeStyle = 'rgba(251,191,36,0.7)';
+      cursorCtx.lineWidth = 2;
+      cursorCtx.stroke();
+      cursorCtx.beginPath();
+      cursorCtx.arc(x, y, 4, 0, Math.PI * 2);
+      cursorCtx.fillStyle = 'rgba(251,191,36,0.8)';
+      cursorCtx.fill();
+    }
+  }
+
+  // ── HUD ──
+  const gestureColors = {
+    Drawing: '#60a5fa', Pinching: '#fbbf24', Erasing: '#f87171', Idle: '#555'
+  };
+  function updateHUD(g) {
+    gestureLabel.textContent = g;
+    gestureDot.style.background = gestureColors[g];
+  }
+
+  // ── Hand results callback ──
+  function onResults(results) {
+    // FPS
+    frameCount++;
+    const now = performance.now();
+    if (now - lastFpsTime >= 1000) {
+      fpsCounter.textContent = frameCount + ' FPS';
+      frameCount = 0;
+      lastFpsTime = now;
+    }
+
+    if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+      // No hand: debounce to Idle
+      const prev = confirmedGesture;
+      candidateGesture = 'Idle';
+      candidateFrames++;
+      if (candidateFrames >= DEBOUNCE_FRAMES) {
+        confirmedGesture = 'Idle';
+      }
+      if (confirmedGesture === 'Idle') {
+        finishStroke();
+        isDragging = false;
+        hasSmooth = false;
+        cursorCtx.clearRect(0, 0, W, H);
+      }
+      updateHUD(confirmedGesture);
+      return;
+    }
+
+    const landmarks = results.multiHandLandmarks[0];
+    const g = detectGesture(landmarks);
+    updateHUD(g);
+
+    const indexTip = landmarkToPixel(landmarks[8]);
+
+    // Smooth position
+    if (!hasSmooth) {
+      smoothX = indexTip.x;
+      smoothY = indexTip.y;
+      hasSmooth = true;
+    } else {
+      smoothX += (indexTip.x - smoothX) * SMOOTH_FACTOR;
+      smoothY += (indexTip.y - smoothY) * SMOOTH_FACTOR;
+    }
+
+    // ─── Drawing ───
+    if (g === 'Drawing') {
+      isDragging = false;
+      const nowMs = performance.now();
+
+      if (!isDrawing) {
+        // Check if we can resume the last stroke (brief interruption)
+        const gap = nowMs - lastDrawTime;
+        if (gap < RESUME_MAX_GAP_MS && strokes.length > 0 && !currentStroke) {
+          // Resume the last stroke — bridge the gap
+          currentStroke = strokes[strokes.length - 1];
+          if (currentStroke.color === currentColor && currentStroke.size === currentSize) {
+            // Interpolate a point or two to fill the gap smoothly
+            const lastPt = currentStroke.points[currentStroke.points.length - 1];
+            const midX = (lastPt.x + smoothX) / 2;
+            const midY = (lastPt.y + smoothY) / 2;
+            currentStroke.points.push({ x: midX, y: midY });
+            currentStroke.points.push({ x: smoothX, y: smoothY });
+            drawLatestSegment(currentStroke);
+            isDrawing = true;
+          } else {
+            // Color/size changed, start a new stroke
+            currentStroke = null;
+          }
+        }
+
+        if (!isDrawing) {
+          // Start a brand-new stroke
+          currentStroke = {
+            points: [{ x: smoothX, y: smoothY }],
+            color: currentColor,
+            size: currentSize
+          };
+          strokes.push(currentStroke);
+          isDrawing = true;
+        }
+      } else {
+        // Continue current stroke — skip point if it's almost the same as previous
+        const lastPt = currentStroke.points[currentStroke.points.length - 1];
+        const d = dist(lastPt, { x: smoothX, y: smoothY });
+        if (d > 1.5) {
+          currentStroke.points.push({ x: smoothX, y: smoothY });
+          drawLatestSegment(currentStroke);
+        }
+      }
+
+      lastDrawTime = nowMs;
+      drawCursor(smoothX, smoothY, 'Drawing');
+
+    // ─── Pinching ───
+    } else if (g === 'Pinching') {
+      finishStroke();
+      const thumbPx = landmarkToPixel(landmarks[4]);
+      const px = (smoothX + thumbPx.x) / 2;
+      const py = (smoothY + thumbPx.y) / 2;
+
+      if (!isDragging) {
+        const idx = findNearestStroke(px, py, 80);
+        if (idx >= 0) {
+          isDragging = true;
+          dragTarget = { strokeIndex: idx };
+          lastPinchPos = { x: px, y: py };
+        }
+      } else if (dragTarget && lastPinchPos) {
+        const dx = px - lastPinchPos.x;
+        const dy = py - lastPinchPos.y;
+        const stroke = strokes[dragTarget.strokeIndex];
+        if (stroke) {
+          for (const pt of stroke.points) { pt.x += dx; pt.y += dy; }
+          redrawAllStrokes();
+        }
+        lastPinchPos = { x: px, y: py };
+      }
+      drawCursor(px, py, 'Pinching');
+
+    // ─── Erasing ───
+    } else if (g === 'Erasing') {
+      finishStroke();
+      isDragging = false;
+      const palm = landmarkToPixel(landmarks[9]);
+      eraseAt(palm.x, palm.y, 60);
+      drawCursor(palm.x, palm.y, 'Erasing');
+
+    // ─── Idle ───
+    } else {
+      finishStroke();
+      isDragging = false;
+      cursorCtx.clearRect(0, 0, W, H);
+    }
+  }
+
+  function finishStroke() {
+    if (isDrawing && currentStroke && currentStroke.points.length < 2) {
+      strokes.pop();
+    }
+    isDrawing = false;
+    currentStroke = null;
+  }
+
+  // ── Toolbar Events ──
+  colorPicker.addEventListener('input', (e) => {
+    currentColor = e.target.value;
+    document.querySelectorAll('.color-preset').forEach(p => p.classList.remove('active'));
+  });
+
+  document.querySelectorAll('.color-preset').forEach(preset => {
+    preset.addEventListener('click', () => {
+      currentColor = preset.dataset.color;
+      colorPicker.value = currentColor;
+      document.querySelectorAll('.color-preset').forEach(p => p.classList.remove('active'));
+      preset.classList.add('active');
+    });
+  });
+
+  brushSlider.addEventListener('input', () => {
+    currentSize = parseInt(brushSlider.value);
+    sizeDisplay.textContent = currentSize;
+  });
+
+  document.getElementById('undo-btn').addEventListener('click', () => {
+    if (strokes.length > 0) {
+      strokes.pop();
+      redrawAllStrokes();
+    }
+  });
+
+  document.getElementById('clear-btn').addEventListener('click', () => {
+    strokes = [];
+    drawCtx.clearRect(0, 0, W, H);
+  });
+
+  // Screenshot
+  document.getElementById('screenshot-btn').addEventListener('click', () => {
+    const off = document.createElement('canvas');
+    off.width = W; off.height = H;
+    const ctx = off.getContext('2d');
+    ctx.save();
+    ctx.translate(W, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, W, H);
+    ctx.restore();
+    ctx.drawImage(drawCanvas, 0, 0, W, H);
+
+    off.toBlob(blob => {
+      // Mobile-friendly download
+      if (navigator.share && /Mobi|Android|iPad|iPhone/i.test(navigator.userAgent)) {
+        const file = new File([blob], 'airdoodle-' + Date.now() + '.png', { type: 'image/png' });
+        navigator.share({ files: [file], title: 'AirDoodle' }).catch(() => {
+          fallbackDownload(blob);
+        });
+      } else {
+        fallbackDownload(blob);
+      }
+    }, 'image/png');
+  });
+
+  function fallbackDownload(blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'airdoodle-' + Date.now() + '.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // Record
+  recordBtn.addEventListener('click', toggleRecording);
+
+  function toggleRecording() {
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      mediaRecorder.stop();
+      return;
+    }
+
+    const recCanvas = document.createElement('canvas');
+    recCanvas.width = W; recCanvas.height = H;
+    const recCtx = recCanvas.getContext('2d');
+
+    function drawFrame() {
+      if (!mediaRecorder || mediaRecorder.state !== 'recording') return;
+      recCtx.save();
+      recCtx.translate(W, 0);
+      recCtx.scale(-1, 1);
+      recCtx.drawImage(video, 0, 0, W, H);
+      recCtx.restore();
+      recCtx.drawImage(drawCanvas, 0, 0, W, H);
+      requestAnimationFrame(drawFrame);
+    }
+
+    // Try vp9, fall back to vp8, fall back to default
+    let mimeType = 'video/webm; codecs=vp9';
+    if (!MediaRecorder.isTypeSupported(mimeType)) {
+      mimeType = 'video/webm; codecs=vp8';
+      if (!MediaRecorder.isTypeSupported(mimeType)) {
+        mimeType = 'video/webm';
+      }
+    }
+
+    const stream = recCanvas.captureStream(30);
+    mediaRecorder = new MediaRecorder(stream, { mimeType });
+    recordedChunks = [];
+
+    mediaRecorder.ondataavailable = e => {
+      if (e.data.size > 0) recordedChunks.push(e.data);
+    };
+
+    mediaRecorder.onstop = () => {
+      clearInterval(recordingInterval);
+      recordBtn.classList.remove('recording');
+      recordLabel.textContent = 'Record';
+      recordTimer.style.display = 'none';
+
+      const blob = new Blob(recordedChunks, { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'airdoodle-' + Date.now() + '.webm';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    mediaRecorder.start();
+    drawFrame();
+
+    recordBtn.classList.add('recording');
+    recordLabel.textContent = 'Stop';
+    recordTimer.style.display = 'inline';
+    recordingStart = Date.now();
+
+    recordingInterval = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - recordingStart) / 1000);
+      recordTimer.textContent =
+        String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' +
+        String(elapsed % 60).padStart(2, '0');
+      if (elapsed >= 30) mediaRecorder.stop();
+    }, 250);
+  }
+
+  // Keyboard shortcuts (desktop only)
+  document.addEventListener('keydown', (e) => {
+    // Ignore if typing in an input
+    if (e.target.tagName === 'INPUT') return;
+    switch (e.key.toLowerCase()) {
+      case 'u': document.getElementById('undo-btn').click(); break;
+      case 's': e.preventDefault(); document.getElementById('screenshot-btn').click(); break;
+      case 'r': recordBtn.click(); break;
+      case 'c': document.getElementById('clear-btn').click(); break;
+    }
+  });
+
+  // Prevent toolbar touches from falling through
+  document.getElementById('toolbar').addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+
+  // ── Orientation change ──
+  function handleOrientationChange() {
+    // Small delay to let the browser settle the new dimensions
+    setTimeout(() => {
+      resize();
+      redrawAllStrokes();
+    }, 200);
+  }
+  window.addEventListener('orientationchange', handleOrientationChange);
+  // Also handle the newer screen orientation API
+  if (screen.orientation) {
+    screen.orientation.addEventListener('change', handleOrientationChange);
+  }
+
+  // ── Init ──
+  async function init() {
+    resize();
+    window.addEventListener('resize', resize);
+
+    loadingStatus.textContent = 'Requesting camera access…';
+
+    // Adaptive resolution based on device
+    const isMobile = /Mobi|Android|iPad|iPhone/i.test(navigator.userAgent);
+    const camWidth  = isMobile ? { ideal: 640 }  : { ideal: 1280 };
+    const camHeight = isMobile ? { ideal: 480 }  : { ideal: 720 };
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: camWidth,
+          height: camHeight,
+          facingMode: 'user'
+        },
+        audio: false
+      });
+      video.srcObject = stream;
+      // Wait for video metadata so dimensions are known
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = resolve;
+        video.onerror = reject;
+        setTimeout(reject, 10000);
+      });
+      await video.play();
+    } catch (err) {
+      loadingStatus.textContent = 'Camera error: ' + (err.message || err);
+      console.error('Camera init failed:', err);
+      return;
+    }
+
+    loadingStatus.textContent = 'Loading hand tracking model…';
+
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: isMobile ? 0 : 1,   // lighter model on mobile
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.55
+    });
+
+    hands.onResults(onResults);
+
+    const camera = new Camera(video, {
+      onFrame: async () => {
+        await hands.send({ image: video });
+      },
+      width:  isMobile ? 640  : 1280,
+      height: isMobile ? 480  : 720
+    });
+
+    loadingStatus.textContent = 'Starting camera…';
+    await camera.start();
+
+    setTimeout(() => {
+      loadingOverlay.classList.add('hidden');
+      setTimeout(() => loadingOverlay.remove(), 600);
+    }, 500);
+
+    resize();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
